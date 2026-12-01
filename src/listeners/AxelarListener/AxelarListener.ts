@@ -4,10 +4,22 @@ import { Subject } from 'rxjs';
 import { AxelarListenerEvent } from './eventTypes';
 import { logger } from '../../logger';
 
+/**
+ * reconnecting-websocket removes its listeners from a socket before closing it on a connect timeout. The socket then
+ * emits "WebSocket was closed before the connection was established" with no listener, which Node treats as fatal.
+ * A standing no-op error listener keeps that error non-fatal, and reconnecting-websocket still reconnects.
+ */
+export class SafeWebSocket extends WebSocket {
+  constructor(...args: ConstructorParameters<typeof WebSocket>) {
+    super(...args);
+    this.on('error', () => undefined);
+  }
+}
+
 export class AxelarListener {
   private wsMap: Map<string, ReconnectingWebSocket>;
   private wsOptions = {
-    WebSocket, // custom WebSocket constructor
+    WebSocket: SafeWebSocket, // custom WebSocket constructor
     maxRetries: Infinity,
   };
 

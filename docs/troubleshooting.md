@@ -132,6 +132,28 @@ Escalate instead of retrying if:
 - Axelar already has the event and the relay is still missing `bridging_tx_hash`
 - this points to Hydrogen indexing/resync, not a missing confirmation broadcast
 
+### 1a. Inbound deposit stuck at `called` with `INSUFFICIENT_GAS` on Axelarscan
+
+Expected pattern:
+
+- Axelarscan shows the message at `called`, never `confirm`
+- `confirm_failed_event.error.code = INSUFFICIENT_GAS` ("paid 0")
+- `GET /tx.get?txHash=<source_tx_hash>&logIndex=<log_index>` on the relayer API returns `No data found`
+
+What this means:
+
+- The gateway's `deposit` pays no Axelar gas, so only this relayer's own `ConfirmGatewayTx` can confirm the message.
+- The relayer listens to `ContractCall` live, with no backfill. A deposit made while it was down or reconnecting is
+  never confirmed.
+
+Safe repair if the source EVM tx is finalized, with the chain named as the relayer names it (such as `arbitrum`):
+
+```bash
+yarn ts-node scripts/test-axelar-confirm-evm-tx.ts <chain> <source_tx_hash>
+```
+
+Axelar then emits `EVMEventCompleted`, and the running relayer routes the message to Carbon.
+
 ### 2. Inbound relay with no `destination_tx_hash`
 
 Expected pattern:
@@ -320,6 +342,7 @@ These cases are recognized by the code but not fully auto-remediated yet:
 - Carbon receive-side event exists but Hydrogen did not sync it
 - expired pending actions on Carbon that were not cleared
 - EVM execution missing after approval, where the underlying problem is executor funding or liveness
+- an EVM `ContractCall` emitted while the relayer was down or reconnecting, which the live listener never sees (see 1a)
 
 Those should still be documented in the client runbook. The important thing is to give a deterministic diagnosis and a clear escalation boundary instead of pretending they are self-healing.
 
